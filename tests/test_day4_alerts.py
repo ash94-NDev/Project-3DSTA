@@ -47,6 +47,35 @@ def test_build_alerts_replays_in_time_order():
     assert result["detail"].iloc[2] == "anomaly now: rain_mm (max |z| 6.2)"
     assert result["probability"].iloc[1] == 0.45 and np.isnan(result["probability"].iloc[2])
 
+    without_cooldown = alerts.build_alerts(replay, threshold=0.3, cooldown_minutes=0)
+    assert list(without_cooldown["time"]) == [times[0], times[1], times[2], times[3]]
+    empty = alerts.build_alerts(replay.iloc[:0])
+    assert empty.empty and list(empty.columns) == alerts.ALERT_COLUMNS
+
+
+def test_suppressed_episode_does_not_send_on_an_ongoing_reading():
+    times = pd.date_range("2026-11-12 05:00", periods=6, freq="10min")
+    replay = pd.DataFrame({
+        "timestamp": times,
+        "station": ["Tuas"] * 6,
+        "is_anomaly": [True, False, True, True, False, True],
+        "anomaly_reason": ["wind"] * 6,
+        "max_abs_z": [4.0] * 6,
+        "probability": [np.nan] * 6,
+        "signals": [""] * 6,
+    })
+    result = alerts.build_alerts(replay, cooldown_minutes=30)
+    assert list(result["time"]) == [times[0], times[5]]
+
+
+def test_early_warning_includes_probability_at_threshold():
+    replay = pd.DataFrame([{
+        "timestamp": pd.Timestamp("2026-11-12 05:00"), "station": "Tuas", "is_anomaly": False,
+        "anomaly_reason": "", "max_abs_z": 1.0, "probability": 0.3, "signals": "lightning",
+    }])
+    result = alerts.build_alerts(replay, threshold=0.3)
+    assert list(result["kind"]) == ["EARLY WARNING"]
+
 
 def test_format_alert_early_warning():
     alert = {"time": pd.Timestamp("2026-11-12 06:00"), "station": "Changi", "kind": "EARLY WARNING", "probability": 0.874,

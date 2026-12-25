@@ -15,8 +15,8 @@ The table-building problem has two useful output grains:
 
 | Path | Flow | Where it is used |
 |---|---|---|
-| **Track A — original path** | [`load_log` / `parse_line`](src/sentinel/log_parser.py) → reading extraction → shared cleaning → station-time grid | The main [pipeline](src/sentinel/pipeline.py) reads the raw log through Track A. It does not currently call the Track B builder. |
-| **Track B — preferred parser and table path** | Hand-written tokenizer and PEG-style parser in [parser.py](scripts/track_b/parser.py) → [build.py](scripts/track_b/build.py) → the same shared cleaning → [track_b_log_lines.csv](outputs/track_b_log_lines.csv), [track_b_readings_grid.csv](outputs/track_b_readings_grid.csv), and [track_b_rejected_lines.csv](outputs/track_b_rejected_lines.csv) | The saved [Day 3 notebook](notebooks/day3_predict_30min.ipynb) explicitly loads [outputs/track_b_readings_grid.csv](outputs/track_b_readings_grid.csv) and reports that it used the Track B table. |
+| **Track A — original/reference path** | [`load_log` / `parse_line`](src/sentinel/log_parser.py) → reading extraction → shared cleaning → station-time grid | Kept as the original parser and for parser tests and comparisons. It is no longer the main pipeline's default input path. |
+| **Track B — default pipeline path** | Hand-written tokenizer and PEG-style parser in [parser.py](scripts/track_b/parser.py) → [`build_tables()`](scripts/track_b/build.py) → shared cleaning → in-memory line table and station-time grid | The main [pipeline](src/sentinel/pipeline.py) builds both tables directly from the raw log. The saved [Day 3 notebook](notebooks/day3_predict_30min.ipynb) separately loads Track B's generated grid CSV. Running the Track B script explicitly can still write its optional line, grid, and rejected-line CSVs. |
 
 The original parser is regular-expression based ([log_parser.py](src/sentinel/log_parser.py)); Track B’s parser uses a tokenizer and grammar rules, and the Track B builder uses the existing cleaning functions unchanged. The two paths are therefore different parsers followed by shared cleaning, not two different anomaly or model implementations.
 
@@ -28,9 +28,9 @@ The checkpoint files have distinct roles ([config.py](src/sentinel/config.py), [
 - [day2_flagged_readings.csv](data/checkpoints/day2_flagged_readings.csv) is the Day 2 reference output used by the real-data Day 3 test and by some Day 4 scoring.
 - [day3_replay.csv](data/checkpoints/day3_replay.csv) contains test-period rows with probabilities from a reference model and is used by the Day 4 notebook.
 
-The saved Day 3 notebook uses Track B’s output CSV when the Day 2 functions are implemented; it has a fallback to [day2_flagged_readings.csv](data/checkpoints/day2_flagged_readings.csv) if a `NotImplementedError` occurs. The main pipeline instead reparses the raw log using Track A. These facts matter when comparing notebook results, tests, and pipeline output.
+The saved Day 3 notebook uses Track B’s output CSV when the Day 2 functions are implemented; it has a fallback to [day2_flagged_readings.csv](data/checkpoints/day2_flagged_readings.csv) if a `NotImplementedError` occurs. The main pipeline now calls Track B's `build_tables()` on the raw log each run and does not read those generated CSVs. These distinct inputs matter when comparing notebook results, tests, and pipeline output.
 
-**Track A/Track B Day 3 comparison status:** the repository has no saved comparison report or automated comparison test. However, a read-only in-memory comparison was performed in a prior conversation on 25 December 2026: it called Track B’s `build_tables()` function without its writing `main()`, independently ran Track A parsing and shared cleaning, and compared the resulting grids and Day 2/Day 3 calculations. That conversation recorded no grid, flag, feature, or target differences within the stated `1e-9` numeric tolerance, and identical reported model metrics. This is conversation-only evidence, not a committed or saved reproducibility artifact; the calculations used the then-current working tree, which had uncommitted Day 3 source edits.
+**Track A/Track B comparison status:** a read-only in-memory comparison was rerun against the current working tree on 25 December 2026. It called Track B’s `build_tables()` without its writing `main()`, independently ran Track A parsing and shared cleaning, then compared the downstream anomaly, model, episode, legacy alarm and alert results. The detailed findings are in the Day 4 comparison section below. There is still no saved comparison report, script, or automated test; this is documented evidence, not a repeatable repository artifact.
 
 ## Day 1 — Parsing, cleaning and Track B
 
@@ -328,15 +328,15 @@ I treat this as a sensitivity check on this split—not proof that all preproces
 
 ### 7. Track A versus Track B comparison evidence
 
-The prior conversation’s in-memory comparison found 24,747 parsed lines on both paths; Track B rejected none. In the 1.9.0 recalculation I again checked that Track B’s builder output matched the saved grid and that Track A’s shared-cleaning grid matched Track B within `1e-9`. The Track B grid produced 1,033 flagged rows and 52 episodes. Because the two grids matched, the same shared downstream functions receive the same input; the earlier full feature, target, score and ablation comparison remains historical evidence.
+On 25 December I repeated the comparison with the current working-tree code and `D:\Anaconda\python.exe` (Python 3.13.9, pandas 2.3.3, scikit-learn 1.9.0). Track B's `build_tables()` was called directly, so it returned tables in memory without running its CSV-writing `main()`. Both paths parsed 24,747 lines, Track B rejected none, and their 12,096-row station-time grids matched exactly at the compared values. The same shared Day 2 and Day 3 functions then produced matching flags, features, targets, model probabilities and metrics; the detailed comparison, including alerts, is below in Day 4.
 
-These are not results from a repository test or an artifact that can be rerun by opening a report. The main pipeline still uses Track A; the saved Day 3 notebook uses Track B. A future reproducibility step would be to preserve a small read-only comparison script or test and record exactly which commit/version it uses.
+The completed Track A dry run already present in `outputs/` was also checked against a fresh in-memory Track A calculation. Its saved metrics JSON matched exactly; the saved predictions are rounded to four decimal places. These checks are freshly observed calculations, not a repository test or a saved, independently rerunnable comparison artifact. The main pipeline default was Track A at the time of that comparison; the subsequent switch to Track B is recorded below. The saved Day 3 notebook uses Track B.
 
 ### Day 3 progress log — 25 December 2026
 
 | Finding | Status I recorded |
 |---|---|
-| Track A and Track B produced matching results on this dataset. | Observed in a prior in-memory comparison; not saved as a repeatable test. |
+| Track A and Track B produced matching results on this dataset. | Verified in the current in-memory comparison below; not saved as a repeatable test. |
 | Filled data reached test inputs. | 11 filled test rows were used; whether that changed performance or warnings remains open. See the [Day 3 notebook](notebooks/day3_predict_30min.ipynb). |
 | Training targets might cross the test boundary. | 18 rows could cross; zero labels changed in the check performed. This does not establish that the full evaluation is leakage-free. |
 | The provided-checkpoint recall check. | The historical 1.7.2 result was 43/54 (79.6%), below the strict >80% requirement. With 1.9.0 the test passed at 51/54. See [the investigation](#5-the-historical-89-test-result). |
@@ -433,7 +433,125 @@ Conversation history records a notebook import error, `AttributeError: module 'n
 
 The intended Day 4 flow is to replay test-period probabilities, produce two alert kinds, explain the signals, score whether early warnings are followed by anomalies, and present the findings. The [Day 4 notebook](notebooks/day4_alerts_and_report.ipynb) reads the [day3_replay.csv](data/checkpoints/day3_replay.csv) reference checkpoint for exercises; the main pipeline instead calculates predictions during its run.
 
-The [alert module](src/sentinel/alerts.py) provides settings loading, a missing-settings check, signal descriptions, dispatch, and scoring. It still contains `NotImplementedError` placeholders for `should_send`, `build_alerts`, `format_alert`, `send_gmail`, and `send_whatsapp`. The [pipeline](src/sentinel/pipeline.py) calls those functions and would write reports, logs, tables, and model artifacts; it was not run for this history document. The Day 4 notebook has no saved execution outputs in the checked-in notebook snapshot, and some exercises remain TODOs. The [Day 4 tests](tests/test_day4_alerts.py) describe expected behavior and use fake SMTP/Twilio responses; their existence is not evidence that the alert implementation passed or that a real message was sent.
+I implemented `should_send`, `build_alerts`, and `format_alert` in the [alert module](src/sentinel/alerts.py). An early warning is a prediction at or above the configured 0.3 probability threshold; an anomaly alert is considered at the first reading of a consecutive run of anomalies. I replay the readings in time order and apply the cooldown separately for each station and alert kind. This run-based rule is not the same as Day 2's episode grouping, as the example below shows.
+
+The message formatter includes the station, coordinates, time, explanation, and simulated-data notice; it includes a probability for early warnings, not anomaly alerts. The current working-tree source also contains `send_gmail` and `send_whatsapp`, but this comparison did not call either function. The completed Track A dry-run report and tables already in `outputs/` were generated at 16:33 on 25 December; I checked them read-only and did not rerun the output-writing pipeline.
+
+### Track A dry run compared with Track B in memory
+
+I rebuilt Track B's tables from the raw log and independently ran Track A parsing and shared cleaning with `D:\Anaconda\python.exe`. I then ran the same anomaly, feature, model, episode, and alert functions on each grid. Rows were aligned by station and timestamp; source-log lines were aligned by sequence number and checked for matching timestamp and station. This was a focused local comparison: no pipeline output files were written, no credentials or settings were loaded, no delivery functions ran, and no Ollama or external service was used.
+
+| Beginner's question | What I compared | Result |
+|---|---|---|
+| Did both parsers read the same source lines? | Parsed lines aligned by sequence number; timestamp, level, source, message, station, latitude and longitude | **24,747 rows on each path; zero field differences.** Track B marked all lines `ok` and rejected none. |
+| Did both paths make the same station-time table? | The 12,096 station/timestamp pairs and seven readings plus `missing_reading` | **Exact match; zero missing or extra keys and zero field differences.** |
+| Did they detect the same unusual readings? | All 12,096 flags, reasons, maximum absolute z-scores and per-reading z-scores | **Exact match; 1,033 anomalous rows and 52 episodes on both paths.** |
+| Did they give the model the same information? | Feature and target rows, aligned by station and timestamp | **10,820 rows; every feature and target matched.** The time-based test set has 2,676 prediction rows. |
+| Did the resulting probabilities match? | Random Forest and logistic-regression probabilities for all test rows | **Yes.** RF's maximum absolute difference was `2.22e-16`; logistic-regression probabilities matched exactly. |
+| Did the saved dry-run outputs agree with a fresh Track A calculation? | Existing `clean_readings.csv`, `anomaly_readings.csv`, `episodes.csv`, `predictions.csv`, `alerts.csv` and `metrics.json` | **Yes.** Metrics JSON matched exactly; predictions differed only by the expected four-decimal CSV rounding (maximum `0.0000499`). The saved report and outputs were not changed. |
+
+The model metrics below use the same 0.30 threshold and test rows on both paths. They are shown to make clear that this is a comparison of identical inputs and calculations, not evidence that the models generalize to real weather.
+
+| Model | Precision | Recall | F1 | ROC-AUC | Avg. precision | Warning rows |
+|---|---:|---:|---:|---:|---:|---:|
+| Random Forest | 0.680 | 0.944 | 0.791 | 0.997 | 0.885 | 75 |
+| Logistic regression | 0.349 | 0.963 | 0.512 | 0.991 | 0.784 | 149 |
+| Cloud-cooling/lightning rule | 0.237 | 0.611 | 0.342 | 0.785 | 0.153 | 139 |
+
+Every metric in this table matched between Track A and Track B. For the Random Forest, both paths had 51 true positives, 24 false positives, 3 false negatives and 2,598 true negatives.
+
+| Episode and alert check | Track A | Track B | Beginner-friendly interpretation |
+|---|---:|---:|---|
+| All station episodes | 52 | 52 | Episode rows and their start/end, readings, reasons and severity matched. |
+| Test-period episodes warned at least 10 minutes early | 17/17 | 17/17 | Each had a first qualifying warning exactly 30 minutes before its start. |
+| Test episodes with a matching legacy alarm | 17/17 | 17/17 | The first matching alarm and its time relative to the episode were identical. |
+| Alert candidates before cooldown | 95 | 95 | 75 early-warning candidates plus 20 anomaly-run starts. |
+| Alerts kept after the 60-minute cooldown | 41 | 41 | The cooldown suppressed 54 candidates: 53 early warnings and 1 anomaly alert. |
+| Kept early warnings true within 60 minutes | 17 of 22 | 17 of 22 | Five did not have an anomaly in the inclusive 60-minute scoring window. |
+| Kept anomaly alerts scored true | 19 of 19 | 19 of 19 | The scoring rule counts an anomaly alert as true by definition. |
+
+The no-cooldown candidates, the 41 cooldown-filtered alert rows, and their `came_true` outcomes matched row for row. The 60-minute alert score is not the model's 30-minute prediction target: it asks a different question over a longer window.
+
+The legacy alarm check matters because Track B keeps a richer parsed-line table, while Track A uses its parsed log to find old `WARNING` and `CRITICAL` alarms. The 500 alarm lines matched by sequence number, timestamp, station, level, source and message, and the downstream first-alarm results for all 17 test episodes matched too.
+
+| Schema detail | Why it is not a direct A/B comparison |
+|---|---|
+| Track B `message_type`, `status`, `issue`, `raw_line`, and `line_number` | Track A's parsed-log table has no matching fields (`seq` is the shared line identity). These are Track B parser metadata, not disagreements. |
+| Track B's seven per-line reading columns | Track A stores parsed readings in a separate extracted table rather than on each parsed-log row. Their combined, cleaned station-time values were compared and matched in the grid. |
+| Track B grid's `was_filled` | This builder-only indicator marks rows where cleaning filled a missing reading; Track A's grid does not include it. It was not treated as a grid mismatch or model input. |
+
+This is a verified in-memory comparison for the current code and this simulated dataset; it does not add a repeatable test or script to the repository. No live delivery was attempted or verified.
+
+### Making Track B the main pipeline input
+
+The main pipeline now calls Track B's `build_tables()` directly with the project's raw-log path. This builds the parsed line table and cleaned grid in memory on every run; it does not call the builder's output-writing `main()` or read previously generated CSVs. The complete line table is passed to the existing legacy-alarm matcher, while the cleaned grid continues through the existing anomaly, model, alert, and report steps. The Track B-only `was_filled` column is dropped at this boundary so the pipeline's existing clean-grid output schema and downstream behavior remain unchanged. The CLI, alert rules, and output filenames are unchanged.
+
+I ran `run_pipeline(live=False)` against a temporary project root containing a copy of the raw log and analyst notes. The dry run produced 52 episodes, warned 17/17 test episodes, and built 41 alerts; delivery reported `live: false`, zero emails, and zero WhatsApp messages. Compared with the verified Track A outputs, the 12,096 clean rows (including their column schema), 1,033 anomaly rows, 52 episodes, 2,676 predictions, and metrics JSON matched. Alert keys, details, and 60-minute outcomes matched; **six** full-precision alert probabilities differed by at most `2.22e-16`, with no resulting prediction, alert-selection, or displayed-table change. The four visible HTML report tables matched; the generated timestamp and full Plotly markup were not compared byte-for-byte. Hashes confirmed the existing `outputs/` files were unchanged, and the temporary outputs were removed.
+
+The focused Day 1–4, Track B, and pipeline tests passed together: **43 passed** with `D:\Anaconda\python.exe`. The pipeline-specific test verifies that the builder receives the raw-log path, that the line table remains available to the legacy alarm matcher, and that `was_filled` does not leak into the pipeline grid output.
+
+### First notebook exercise: what does cooldown change?
+
+I ran the first exercise and its safe prerequisite cells in the [Day 4 notebook](notebooks/day4_alerts_and_report.ipynb), using the 3,456 rows in the provided [Day 3 replay checkpoint](data/checkpoints/day3_replay.csv). These are reference-model predictions, not a new Track B model run. With the same threshold and episode rules, I compared alert candidates with no cooldown against the configured 60-minute cooldown:
+
+| Alert kind | No cooldown | 60-minute cooldown | Suppressed |
+|---|---:|---:|---:|
+| Early warning | 75 | 22 | 53 |
+| Anomaly | 20 | 19 | 1 |
+| **Total** | **95** | **41** | **54** |
+
+Fewer repeated messages can help people on duty avoid alert fatigue, but suppression is not automatically harmless. These are alert rows that the replay would keep, not messages actually sent.
+
+### A closer look: Tuas warning on 12 November
+
+The [reference replay](data/checkpoints/day3_replay.csv) and saved [notebook output](notebooks/day4_alerts_and_report.ipynb) show what happened for Tuas. Probabilities below are rounded to three decimals; the intermediate blocked candidates follow from the replay rows and the [cooldown rule](src/sentinel/alerts.py).
+
+| Time | Candidate | Probability | Decision and reason |
+|---|---|---:|---|
+| 04:50 | Early warning | 0.459 | Kept: it exceeds 0.3 and there was no Tuas early warning in the preceding hour. |
+| 05:00 | Early warning | 0.965 | Blocked: only 10 minutes after the kept warning. |
+| 05:10 | Early warning | 0.995 | Blocked: only 20 minutes after the kept warning. |
+| 05:20 | Early warning | 0.992 | Blocked: only 30 minutes after the kept warning. |
+| 05:30 | Anomaly alert | Not applicable | Kept: it is a different alert kind, so it has its own cooldown clock. |
+
+The probability rose substantially from 04:50 to the later candidates, although it dipped slightly between 05:10 and 05:20. The cooldown remembers only the last kept time for each station and kind: it does **not** compare probabilities or override the cooldown when a later risk is higher. Whether an escalation rule would improve warnings without creating too many messages remains an open question; no such rule was tested here.
+
+### Thirty-minute prediction versus 60-minute alert scoring
+
+I should not treat these two checks as the same measure. The following comparison is inferred from the [feature code](src/sentinel/features.py), [alert scoring code](src/sentinel/alerts.py), and the [Day 2 checkpoint](data/checkpoints/day2_flagged_readings.csv); it is not a newly executed scoring run.
+
+| Question for the kept 04:50 Tuas warning | Time window and observed readings | Result under that rule |
+|---|---|---|
+| **Day 3 target:** is the same station anomalous in the next 30 minutes? | 05:00, 05:10, and 05:20 are all non-anomalous. | **Negative target.** At the 0.3 threshold, this warned prediction row is a false positive for the 30-minute target. |
+| **Day 4 `score_alerts`:** is the same station anomalous within 60 minutes? | The inclusive 04:50–05:50 window contains an anomaly at 05:30, 40 minutes later. | It **would be marked true** by the 60-minute rule, even though the 30-minute target is negative. |
+
+Day 4 also marks anomaly alerts true by definition. Therefore its alert-level “came true” count cannot be read as Day 3 precision or as proof that the advertised 30-minute horizon was met.
+
+### Prediction rows, alert rows, and station episodes
+
+| Unit | Concrete example | Why the counts differ |
+|---|---|---|
+| Prediction row | Tuas has separate probability rows at 04:50, 05:00, 05:10, and 05:20 on 12 Nov. | Each station-time row is a separate model decision and can be evaluated against its own 30-minute target. |
+| Alert row | Of those candidates, the replay keeps the 04:50 early warning; it also keeps a different-kind anomaly alert at 05:30. | The cooldown removes some warning candidates; one retained alert is not necessarily one storm. |
+| Day 2 station episode | Anomalous Tuas readings beginning at 05:30 are grouped into a station episode. | Several anomalous readings can form one episode, and another station has its own episode. |
+
+The earlier Day 3 result of **75 warning prediction rows and 17/17 station episodes warned** comes from the Track B evaluation; the Day 4 table's **22 kept early-warning rows** comes from the reference replay and cooldown. They are different units and calculations, not competing counts of the same thing. See the [Day 3 results](#4-model-comparisons-and-episode-lead-times) for their original context.
+
+### One interval, two episode rules
+
+The saved [replay](data/checkpoints/day3_replay.csv) and [Day 2 flagged checkpoint](data/checkpoints/day2_flagged_readings.csv) show these Tuas readings on 14 November:
+
+| Time | Anomalous? | What each rule does |
+|---|---|---|
+| 16:20 | Yes | An anomalous reading already belongs to a Day 2 episode. |
+| 16:30 | No | The consecutive Day 4 run stops. |
+| 16:40 | Yes | Day 4 sees a new consecutive run and keeps an anomaly alert. Day 2 groups this reading with 16:20: the anomalous timestamps are exactly 20 minutes apart. |
+| 16:50 | No | The consecutive Day 4 run stops again. |
+| 17:00 | Yes | Day 4 sees another run start but suppresses its anomaly alert: 20 minutes have elapsed since 16:40. Day 2 groups this reading with 16:40 for the same 20-minute-gap reason. |
+
+Thus 16:40 and 17:00 are **separate Day 4 consecutive-run starts, not separate Day 2 station episodes**. Day 2's [`find_episodes`](src/sentinel/anomalies.py) joins same-station anomalous timestamps up to and including 20 minutes apart, even across a normal reading. The replay's first anomalous reading is treated as a run start even if a run might have begun before the replay. I have not established how the cooldown affects detection of all episodes.
+
+I ran the relevant [Day 4 tests](tests/test_day4_alerts.py) with `D:\Anaconda\python.exe`: **7 passed, 2 deselected**. They cover cooldown boundaries, station and alert-kind independence, replay ordering, episode starts, threshold equality, formatting, and a dry run using temporary test files with sending functions replaced by failing guards. The two delivery-function tests were not run because their functions are outside this task. This test is not a full pipeline dry run, and no real delivery has been verified. The notebook's second exercise and delivery and pipeline cells remain untouched.
 
 The intended controls are important: dry run by default, a 60-minute per-station/per-alert-kind cooldown, at most three live alerts per run, local `.env` credentials rather than credentials in source, and messages only to recipients who agreed to receive them. The README and alert text say the data and messages are simulated and are not official weather data or warnings. Live mode would send content to Gmail and Twilio; no live delivery was attempted or verified.
 
@@ -451,8 +569,10 @@ The dates below distinguish dates in the **simulated weather data** from dates r
 | 25 Dec 2026 | A prior conversation recorded the read-only Track A/Track B in-memory Day 3 comparison and checkpoint recall diagnosis. | Useful comparative evidence, but it is not saved in the repository as a script or report. |
 | 25 Dec 2026 | Ran Day 3 tests in a separate environment with scikit-learn 1.9.0: 9 passed, with 51/54 recall and predictions matching the reference. | Confirmed the version-sensitive outcome without changing project dependencies or the original environment. |
 | 25 Dec 2026 | Upgraded Anaconda to scikit-learn 1.9.0, ran Day 1–3 and Track B tests (33 passed), and recalculated the Track B results. | Verified the current interpreter and versioned results; preserved the existing notebook and its running kernel. |
+| 25 Dec 2026 | Switched the full pipeline's default raw-log input to Track B, then ran the Day 1–4, Track B, and focused pipeline tests (43 passed) and a temporary-root dry run. | Track B builds both tables in memory; predictions and displayed report tables matched the verified Track A run. Six alert probabilities differed only at floating-point precision; existing outputs stayed unchanged and no messages were sent. |
 | 25 Dec 2026 | Refreshed safe Day 1–3 notebook outputs in fresh 1.9.0 kernels, retaining code and investigation cells. | Made the saved model results current; left the unfinished Day 1 exercises untouched. |
 | Later; date not recorded | Completed and ran the three Day 1 notebook exercises; reran the Day 1 tests (11 passed). | Recorded log levels and error messages, and distinguished the 66 pre-fill missing rows from the 18 still missing afterward. |
+| 25 Dec 2026 | Implemented Day 4 alert rules and formatting, ran the first checkpoint-based cooldown exercise, and passed 7 selected tests. | The cooldown reduced 95 candidate alerts to 41 but also suppressed one separate consecutive anomaly-run start; live delivery was not attempted. |
 | 25 Dec 2026 | This project-history document is being prepared from repository evidence and the clearly marked conversation notes above. | Consolidates the work for a future presentation without claiming unfinished work is complete. |
 
 When this document was first prepared, Git reported the branch `day3-predict` with existing modifications in the Day 3 notebook, features, and model files. The Day 3 implementation and in-memory comparison therefore describe that working-tree state, not solely the latest committed snapshot. No project code or notebook was changed during the initial document creation; the Day 1 notebook was subsequently updated as described above.
@@ -472,19 +592,19 @@ When this document was first prepared, Git reported the branch `day3-predict` wi
 | Day 3 test RF at threshold 0.3, scikit-learn 1.9.0 | Precision 0.680, recall 0.944, F1 0.791, ROC-AUC 0.997, 75 warning rows | Recalculated on the Track B grid and synthetic time split; saved in the refreshed [Day 3 notebook](notebooks/day3_predict_30min.ipynb). |
 | Episode lead time, scikit-learn 1.9.0 | 17/17 test station episodes warned, all 30 minutes ahead | In-memory recalculation; episode count differs from prediction-row count. |
 | Day 3 checkpoint test condition | Historical 1.7.2: 43/54, 8 passed and 1 failed; current 1.9.0: 51/54, 9 passed | [test_day3_predict.py](tests/test_day3_predict.py) uses [day2_flagged_readings.csv](data/checkpoints/day2_flagged_readings.csv). The 1.9.0 predictions match the saved reference. |
-| Day 3 A/B comparison | Grids matched within `1e-9` in the current 1.9.0 in-memory check; the earlier full metric comparison also matched | The checks were in memory, not a saved/repeatable repository artifact. |
+| Track A/Track B comparison | Grids, flags, features, targets, metrics, episode leads and report tables matched; six full-precision alert probabilities differed by at most `2.22e-16` | Temporary-root dry run compared with the verified Track A outputs; alert keys, details and outcomes matched. Track B is now the pipeline default. |
 | Grouping/feature benefit | Low hand-label ARIs; BM25-group AP 0.9075 vs 0.9058 readings-only, with comparable shuffled-feature results | Saved [grouping](scripts/track_b/investigation/results_grouping.csv) and [prediction](scripts/track_b/investigation/results_prediction.csv) tables. Does not demonstrate dependable predictive lift. |
-| Day 4 delivery | No verified run or sent alert | Alert functions remain TODOs; notebook outputs are absent. Do not present an alert as delivered. |
+| Day 4 alert rules | 95 candidates without cooldown; 41 with 60-minute cooldown; 17/22 kept early warnings true within 60 minutes; 7 selected tests passed | The in-memory A/B replay matched. The notebook also uses the reference replay checkpoint. One anomaly-run start was suppressed; Day 2 uses a different episode rule. Delivery was not attempted or verified. |
 
 ### Suggested slide topics and visuals
 
-1. **The data path:** a simple two-lane diagram showing Track A and Track B parsers converging on shared cleaning, then distinguish the Track B notebook input from the Track A main pipeline.
+1. **The data path:** a simple two-lane diagram showing Track A and Track B parsers converging on shared cleaning, then distinguish Track B's in-memory main-pipeline input from the notebook's optional generated CSV.
 2. **Why parsing choice changed:** one representative line broken into fields, followed by a compact comparison of exact-match results and robustness cases. Clarify that prototype “A” is PEG/AST, not project Track A.
 3. **Cleaning and data quality:** a station-time grid illustration showing duplicate removal, invalid-value masking, stuck-probe detection, the long outage, and the meaning of `was_filled`.
 4. **Day 2 storm timeline:** station rows ordered west-to-east and episode bars for 12 November; label the 39 km/h calculation as an assumed-distance estimate on simulated data.
 5. **Day 3 threshold trade-off:** validation precision/recall versus threshold, then a clearly labeled test confusion matrix at the configured 0.3 threshold.
 6. **Episodes versus prediction rows:** show 75 warning rows separately from 17 station episodes, with the 1.9.0 episode lead-time distribution.
-7. **What remains:** show the 8/9 result and its scikit-learn version cause, future-filled-feature risk, and unfinished Day 4 delivery path.
+7. **What remains:** show the 8/9 result and its scikit-learn version cause, future-filled-feature risk, and Day 4 delivery paths that were not exercised or verified.
 
 ### Glossary
 
@@ -502,7 +622,7 @@ When this document was first prepared, Git reported the branch `day3-predict` wi
 | Z-score | Distance from a baseline mean measured in standard deviations. |
 | Baseline | The historical station-specific average and spread used as “normal.” |
 | Anomaly | A row that crosses the selected statistical threshold; not automatically a hazard. |
-| Episode | A run of nearby anomalous readings at one station. |
+| Episode | Day 2 groups nearby anomalous readings at one station up to 20 minutes apart; Day 4 alert starts instead use consecutive anomalous runs. |
 | Feature | Input available to a prediction model at the prediction time. |
 | Target | The future outcome the model is trained to predict. |
 | Precision | Of the rows warned on, the share whose target is positive. |
@@ -518,11 +638,11 @@ When this document was first prepared, Git reported the branch `day3-predict` wi
 - Scikit-learn 1.9.0 requires Python 3.11 or newer. The project still declares Python 3.10 support, which was not tested in this investigation.
 - Gap interpolation uses future neighboring observations for some rows; the current Day 3 notebook includes filled rows in validation and test. A zero-change target-boundary check does not prove feature-time causality.
 - The ordinary Day 3 baseline is calculated over 1–10 November, which includes the 8–10 November validation period. The 1–7 November sensitivity analysis is useful, but a fully train-only preprocessing pipeline and its model-selection protocol should be checked before interpreting validation as independent.
-- Track A/Track B grid matching was checked in memory, and the earlier full comparison is conversation-only. Save a reproducible script or test for formal evidence; confirm it against a known commit after resolving the current uncommitted Day 3 source state.
+- Track A/Track B downstream matching was checked in memory against the current working tree, but no reproducible comparison script or test was saved. Repeat it against a known commit if formal, independently rerunnable evidence is needed.
 - The dataset is simulated and covers only 14 days, six stations, and these specific event types. Do not claim generalization to real sensor networks or production conditions.
 - Hand labels are judgments. Clustering scores do not establish true semantic categories, and the saved prediction experiment does not show a reliable benefit from algorithm-derived columns.
 - The parser robustness test set was authored alongside the prototypes; it is not exhaustive. Unknown stations stop the Track B build, and the fixed six-station grid remains a design constraint.
-- Day 4 alert-generation functions remain unfinished in source. No full pipeline run, dry-run output, real email, or WhatsApp message is verified here.
+- Day 4 alert rules, formatting, and send functions are present in the current working tree. The send functions were not exercised in this comparison; no real email or WhatsApp message is verified. The completed Track A dry-run outputs were inspected but not regenerated.
 - The Plotly/NumPy compatibility explanation and post-upgrade success are not verified in repository artifacts.
 - The original v3 window-table experiment depends on an external local template file and lacks a rebuild script in the report. Do not describe that table as fully reproducible.
 - Do not call the simulated values official observations or the resulting messages official warnings.

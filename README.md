@@ -38,6 +38,12 @@ Select that kernel in the notebook. Kernel registration installs a user-level Ju
 
 Scikit-learn 1.9.0 itself requires Python 3.11 or newer; the project's declared Python minimum remains 3.10, whose compatible dependency combination and Day 3 results have not been verified here. The unpinned requirements do not guarantee the same model results. Restart a running notebook kernel after changing packages; saved notebook outputs may reflect an older environment. See [PROJECT_JOURNEY.md](PROJECT_JOURNEY.md) for the versioned results and limitations.
 
+### Default pipeline input
+
+`python run_pipeline.py` now uses the Track B builder in `scripts/track_b/build.py` to parse the raw log and build both the line table and cleaned station-time grid **in memory**. The pipeline does not depend on previously generated Track B CSVs. It uses the line table for legacy `WARNING`/`CRITICAL` alarm matching and the grid for anomalies, predictions, alerts, and the report. The builder's `was_filled` diagnostic remains available to Track B's optional CSV build, but is excluded from the pipeline's existing clean-grid output.
+
+Running `python scripts/track_b/build.py` separately still writes the optional Track B line, grid, and rejected-line CSVs under `outputs/`. The main pipeline command, dry-run default, live-alert option, and output filenames are unchanged.
+
 ## The four days
 
 | Day | Notebook | You write in `src/sentinel/` |

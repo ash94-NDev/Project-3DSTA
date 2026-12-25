@@ -1,4 +1,4 @@
-"""The complete pipeline. Provided for you - it calls the functions YOU write in the other modules.
+"""The complete pipeline. Track B builds the raw-log line table and grid in memory.
 
     python run_pipeline.py                     dry run: alerts go to outputs/alerts_outbox.txt (nothing is sent)
     python run_pipeline.py --live              also send the first MAX_LIVE_ALERTS alerts by Gmail and WhatsApp (.env needed)
@@ -22,11 +22,21 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from . import __version__, alerts, anomalies, charts, cleaning, features, log_parser, model, report
+from scripts.track_b.build import build_tables
+
+from . import __version__, alerts, anomalies, charts, features, model, report
 from .config import ALERT_THRESHOLD, MAX_LIVE_ALERTS, PROJECT_ROOT, TRAIN_END
 from .sentinel_log import close_logging, setup_logging
 
 logger = logging.getLogger("sentinel.pipeline")
+
+
+def _load_pipeline_inputs(raw_path: str | Path) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Build Track B's parsed line table and cleaned grid directly from the raw log."""
+    log, clean, rejected = build_tables(Path(raw_path))
+    if not rejected.empty:
+        logger.warning("Track B rejected %d of %d parsed log lines", len(rejected), len(log))
+    return log, clean.drop(columns=["was_filled"])
 
 
 def build_replay(flagged: pd.DataFrame, test: pd.DataFrame, probabilities: np.ndarray) -> pd.DataFrame:
@@ -51,12 +61,11 @@ def run_pipeline(live: bool = False, threshold: float = ALERT_THRESHOLD, project
     logger.info("pipeline %s started in %s mode with alert threshold %.2f", __version__, mode, threshold)
     try:
         # 1. Read and clean ------------------------------------------------------------------
-        log = log_parser.load_log(root / "data" / "raw" / "sg_sensor_logs.txt")
+        log, clean = _load_pipeline_inputs(root / "data" / "raw" / "sg_sensor_logs.txt")
         levels = log["level"].value_counts()
-        logger.info("loaded %d log lines: %d INFO, %d WARNING, %d ERROR, %d CRITICAL", len(log), levels.get("INFO", 0),
-                    levels.get("WARNING", 0), levels.get("ERROR", 0), levels.get("CRITICAL", 0))
-        readings = log_parser.extract_readings(log)
-        clean = cleaning.clean_readings(readings)
+        logger.info("built Track B tables from %d log lines: %d INFO, %d WARNING, %d ERROR, %d CRITICAL",
+                    len(log), levels.get("INFO", 0), levels.get("WARNING", 0), levels.get("ERROR", 0),
+                    levels.get("CRITICAL", 0))
 
         # 2. Anomalies with the z-score ---------------------------------------------------------
         means, stds = anomalies.compute_baseline(clean)
