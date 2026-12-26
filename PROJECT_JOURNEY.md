@@ -527,6 +527,20 @@ I should not treat these two checks as the same measure. The following compariso
 
 Day 4 also marks anomaly alerts true by definition. Therefore its alert-level “came true” count cannot be read as Day 3 precision or as proof that the advertised 30-minute horizon was met.
 
+### Final exercise: retained warnings without a flagged anomaly
+
+Of the 22 retained early warnings in the reference replay, five were not followed by a same-station flagged ground anomaly within the 60-minute scoring window:
+
+| Station | Warning time | Probability | Cloud top | Lightning |
+|---|---|---:|---:|---:|
+| Tuas | Nov 11 14:10 | 0.688 | -26.7 C | 2 |
+| Bukit Timah | Nov 12 16:20 | 0.566 | -26.3 C | 0 |
+| Changi | Nov 13 11:40 | 0.561 | -30.2 C | 0 |
+| Changi | Nov 13 15:10 | 0.430 | -25.5 C | 0 |
+| Ang Mo Kio | Nov 14 04:00 | 0.335 | -21.7 C | 0 |
+
+Here, “did not come true” means only that no flagged ground anomaly was recorded at that same station within the 60-minute scoring window. It does not establish that the satellite signal was wrong or that no weather event occurred. This is the Day 4 alert-level scoring outcome, separate from Day 3's 30-minute row-level target and metrics.
+
 ### Prediction rows, alert rows, and station episodes
 
 | Unit | Concrete example | Why the counts differ |
@@ -551,9 +565,13 @@ The saved [replay](data/checkpoints/day3_replay.csv) and [Day 2 flagged checkpoi
 
 Thus 16:40 and 17:00 are **separate Day 4 consecutive-run starts, not separate Day 2 station episodes**. Day 2's [`find_episodes`](src/sentinel/anomalies.py) joins same-station anomalous timestamps up to and including 20 minutes apart, even across a normal reading. The replay's first anomalous reading is treated as a run start even if a run might have begun before the replay. I have not established how the cooldown affects detection of all episodes.
 
-I ran the relevant [Day 4 tests](tests/test_day4_alerts.py) with `D:\Anaconda\python.exe`: **7 passed, 2 deselected**. They cover cooldown boundaries, station and alert-kind independence, replay ordering, episode starts, threshold equality, formatting, and a dry run using temporary test files with sending functions replaced by failing guards. The two delivery-function tests were not run because their functions are outside this task. This test is not a full pipeline dry run, and no real delivery has been verified. The notebook's second exercise and delivery and pipeline cells remain untouched.
+I ran the relevant [Day 4 tests](tests/test_day4_alerts.py) with `D:\Anaconda\python.exe`: **7 passed, 2 deselected**. They cover cooldown boundaries, station and alert-kind independence, replay ordering, episode starts, threshold equality, formatting, and a dry run using temporary test files with sending functions replaced by failing guards. The two delivery-function tests were not run because their functions are outside this task. This was not a full pipeline dry run; at the time of that test pass, the notebook's second exercise and delivery and pipeline cells had not been run.
 
-The intended controls are important: dry run by default, a 60-minute per-station/per-alert-kind cooldown, at most three live alerts per run, local `.env` credentials rather than credentials in source, and messages only to recipients who agreed to receive them. The README and alert text say the data and messages are simulated and are not official weather data or warnings. Live mode would send content to Gmail and Twilio; no live delivery was attempted or verified.
+### Delivery exercise outcome
+
+The user received the Gmail-only project test email. The Twilio trial template test succeeded, but it was not a project weather alert; custom WhatsApp delivery is deferred. Neither test was a real weather alert, and no claim is made that one was sent.
+
+The intended controls remain important: dry run by default, a 60-minute per-station/per-alert-kind cooldown, at most three live alerts per run, local `.env` credentials rather than credentials in source, and messages only to recipients who agreed to receive them. The README and alert text say the data and messages are simulated and are not official weather data or warnings. The earlier pipeline dry run sent no messages; the later project test email and Twilio trial template test above were test messages, not weather alerts.
 
 ## Cross-project timeline and decisions
 
@@ -574,6 +592,7 @@ The dates below distinguish dates in the **simulated weather data** from dates r
 | Later; date not recorded | Completed and ran the three Day 1 notebook exercises; reran the Day 1 tests (11 passed). | Recorded log levels and error messages, and distinguished the 66 pre-fill missing rows from the 18 still missing afterward. |
 | 25 Dec 2026 | Implemented Day 4 alert rules and formatting, ran the first checkpoint-based cooldown exercise, and passed 7 selected tests. | The cooldown reduced 95 candidate alerts to 41 but also suppressed one separate consecutive anomaly-run start; live delivery was not attempted. |
 | 25 Dec 2026 | This project-history document is being prepared from repository evidence and the clearly marked conversation notes above. | Consolidates the work for a future presentation without claiming unfinished work is complete. |
+| Later; date not recorded | Completed the remaining Day 4 warning-scoring and delivery exercises. | Five retained warnings had no same-station flagged anomaly within 60 minutes; the user received the Gmail-only project test email, the Twilio trial template test succeeded, and custom WhatsApp delivery was deferred. No project weather alert was sent. |
 
 When this document was first prepared, Git reported the branch `day3-predict` with existing modifications in the Day 3 notebook, features, and model files. The Day 3 implementation and in-memory comparison therefore describe that working-tree state, not solely the latest committed snapshot. No project code or notebook was changed during the initial document creation; the Day 1 notebook was subsequently updated as described above.
 
@@ -594,7 +613,7 @@ When this document was first prepared, Git reported the branch `day3-predict` wi
 | Day 3 checkpoint test condition | Historical 1.7.2: 43/54, 8 passed and 1 failed; current 1.9.0: 51/54, 9 passed | [test_day3_predict.py](tests/test_day3_predict.py) uses [day2_flagged_readings.csv](data/checkpoints/day2_flagged_readings.csv). The 1.9.0 predictions match the saved reference. |
 | Track A/Track B comparison | Grids, flags, features, targets, metrics, episode leads and report tables matched; six full-precision alert probabilities differed by at most `2.22e-16` | Temporary-root dry run compared with the verified Track A outputs; alert keys, details and outcomes matched. Track B is now the pipeline default. |
 | Grouping/feature benefit | Low hand-label ARIs; BM25-group AP 0.9075 vs 0.9058 readings-only, with comparable shuffled-feature results | Saved [grouping](scripts/track_b/investigation/results_grouping.csv) and [prediction](scripts/track_b/investigation/results_prediction.csv) tables. Does not demonstrate dependable predictive lift. |
-| Day 4 alert rules | 95 candidates without cooldown; 41 with 60-minute cooldown; 17/22 kept early warnings true within 60 minutes; 7 selected tests passed | The in-memory A/B replay matched. The notebook also uses the reference replay checkpoint. One anomaly-run start was suppressed; Day 2 uses a different episode rule. Delivery was not attempted or verified. |
+| Day 4 alert rules | 95 candidates without cooldown; 41 with 60-minute cooldown; 17/22 kept early warnings followed by a flagged anomaly within 60 minutes; 7 selected tests passed | The in-memory A/B replay matched. Five retained warnings had no same-station flagged anomaly in that window; this is not Day 3's 30-minute row-level metric. One anomaly-run start was suppressed; Day 2 uses a different episode rule. The Gmail-only project test email was received; the Twilio trial template test was successful, but neither was a project weather alert. Custom WhatsApp delivery is deferred. |
 
 ### Suggested slide topics and visuals
 
@@ -642,7 +661,7 @@ When this document was first prepared, Git reported the branch `day3-predict` wi
 - The dataset is simulated and covers only 14 days, six stations, and these specific event types. Do not claim generalization to real sensor networks or production conditions.
 - Hand labels are judgments. Clustering scores do not establish true semantic categories, and the saved prediction experiment does not show a reliable benefit from algorithm-derived columns.
 - The parser robustness test set was authored alongside the prototypes; it is not exhaustive. Unknown stations stop the Track B build, and the fixed six-station grid remains a design constraint.
-- Day 4 alert rules, formatting, and send functions are present in the current working tree. The send functions were not exercised in this comparison; no real email or WhatsApp message is verified. The completed Track A dry-run outputs were inspected but not regenerated.
+- Day 4 alert rules, formatting, and send functions are present in the current working tree. The user received the Gmail-only project test email, and the Twilio trial template test succeeded; neither was a project weather alert. Custom WhatsApp delivery is deferred, and no real weather alert was sent. The completed Track A dry-run outputs were inspected but not regenerated.
 - The Plotly/NumPy compatibility explanation and post-upgrade success are not verified in repository artifacts.
 - The original v3 window-table experiment depends on an external local template file and lacks a rebuild script in the report. Do not describe that table as fully reproducible.
 - Do not call the simulated values official observations or the resulting messages official warnings.
