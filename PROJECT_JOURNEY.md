@@ -346,13 +346,13 @@ This is a dated record of the evidence above, not a new test run or a claim that
 
 ### Day 3 real-time reliability experiment — 25 December 2026
 
-With scikit-learn **1.7.2**, I reproduced the saved validation sweep from Track B’s in-memory table build, then made a separate, deliberately stricter validation experiment. The experimental variant has **not** been rerun with 1.9.0; its scores below are historical. I did not run the notebook, write CSVs, use Ollama, or inspect test-day scores to select the experimental threshold. The [saved notebook](notebooks/day3_predict_30min.ipynb), [Track B builder](scripts/track_b/build.py), [cleaning](src/sentinel/cleaning.py), [anomaly functions](src/sentinel/anomalies.py), [features](src/sentinel/features.py), and [model functions](src/sentinel/model.py) are the implementation references.
+On 28 December 2026, I reran both validation approaches in memory with **`D:\Anaconda\python.exe` (Python 3.13.9)** and **scikit-learn 1.9.0**. I stopped preprocessing at 11 Nov and excluded validation anchors at or after 10 Nov 23:30, whose 30-minute target horizon could reach the test boundary. Thus validation rows end at 10 Nov 23:20, and no test-period predictions or labels were used. The existing [saved notebook](notebooks/day3_predict_30min.ipynb), [Track B builder](scripts/track_b/build.py), [cleaning](src/sentinel/cleaning.py), [anomaly functions](src/sentinel/anomalies.py), [features](src/sentinel/features.py), and [model functions](src/sentinel/model.py) document the filled approach and much of the experimental variant; the no-fill, unknown-aware comparison rules below are the recorded in-memory experiment.
 
 #### What I reproduced from the existing experiments
 
 | Saved experiment | Reproduced result | Important limitation |
 |---|---|---|
-| Historical 1.7.2 Track B validation sweep | Track B produced 24,747 parsed lines, a 12,096-row grid, zero rejected lines, and 63 `was_filled` rows. The saved notebook’s split had 5,695 learning rows (75 positive targets) and 2,449 validation rows (27 positive targets). The historical sweep results are tabulated below. | The baseline uses 1–10 Nov, including validation days 8–10. The current binary target treats unobserved anomaly status as false, and the last validation horizons can reach into test. |
+| Earlier Track B notebook validation sweep | The saved notebook’s original, unembargoed split had 5,695 learning rows (75 positive targets) and 2,449 validation rows (27 positive targets). The new comparison below uses the same fit rows and excludes 18 final validation rows so their target horizons cannot reach 11 Nov. | The filled-path baseline uses 1–10 Nov, including validation days 8–10. The current binary target treats unobserved anomaly status as false. |
 | Earlier no-fill and uncertainty audit in the notebook | I reproduced 12,096 no-fill grid rows, 138 rows with unknown current anomaly status, and 269 uncertain targets on the grid. The no-fill model table had 5,623 learning rows with 115 uncertain targets, 2,418 validation rows with 44 uncertain targets, and 2,654 test rows with 30 uncertain targets. Dropping uncertain targets and purging the learning/validation and validation/test edges left 5,495 learning and 2,356 validation rows in the audit. | That notebook audit counted uncertainty separately; it did not replace the binary targets or train a model on only known targets. It used the existing full-run stuck rule and the original baseline. |
 | Earlier saved message-feature experiment | The saved 1–7 Nov / 8–10 Nov run reports average precision 0.9674 for readings only, 0.9803 with BM25 groups, 0.9809 with embeddings, and 0.9791 with shuffled groups. | It used no gap fill and masked the stuck sensor from its 12th equal observed reading, but still used binary targets and did not preserve unknown western-station status. The placebo’s similar score limits the meaning of the apparent gains. See [run_prediction.py](scripts/track_b/investigation/run_prediction.py) and [results_prediction.csv](scripts/track_b/investigation/results_prediction.csv). |
 
@@ -393,22 +393,26 @@ For context, the original filled approach kept 5,695 learning rows after excludi
 
 #### Validation threshold comparison
 
-Both approaches below are historical **scikit-learn 1.7.2** results. They used the same fixed threshold candidates and the same rule: choose the **lowest validation threshold with precision at least 0.75**. The model was the project Random Forest (300 trees, `min_samples_leaf=3`, balanced classes, seed 42). Precision, recall, and false alarms are computed over the stated validation rows; “warnings” means predicted-positive rows. The current 1.9.0 ordinary sweep is reported above; the unknown-aware variant was not rerun.
+These are validation-only results using Python 3.13.9, **scikit-learn 1.9.0**, pandas 2.3.3, and NumPy 2.3.5. Both approaches use the same Random Forest settings: 300 trees, `min_samples_leaf=3`, `class_weight="balanced"`, and `random_state=42`. For each, the model was fit on the listed learning rows and evaluated at thresholds 0.2, 0.3, 0.4, 0.5 and 0.6. The selection rule is the **lowest tested threshold whose validation precision is at least 0.75**. “Warnings” means predicted-positive rows; false alarms are false-positive rows.
 
 | Approach | Fit rows (positive targets) | Validation rows (positive targets) | Threshold | Precision | Recall | False alarms | Warnings |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Current filled Track B | 5,695 (75) | 2,449 (27) | 0.2 | 0.7941 | 1.0000 | 7 | 34 |
-| Current filled Track B | 5,695 (75) | 2,449 (27) | 0.3 | 0.8667 | 0.9630 | 4 | 30 |
-| Current filled Track B | 5,695 (75) | 2,449 (27) | 0.4 | 0.9259 | 0.9259 | 2 | 27 |
-| Current filled Track B | 5,695 (75) | 2,449 (27) | 0.5 | 0.9200 | 0.8519 | 2 | 25 |
-| Current filled Track B | 5,695 (75) | 2,449 (27) | 0.6 | 0.9545 | 0.7778 | 1 | 22 |
-| No-fill, unknown-aware variant | 4,982 (72) | 2,063 (27) | 0.2 | 0.7714 | 1.0000 | 8 | 35 |
-| No-fill, unknown-aware variant | 4,982 (72) | 2,063 (27) | 0.3 | 0.8966 | 0.9630 | 3 | 29 |
-| No-fill, unknown-aware variant | 4,982 (72) | 2,063 (27) | 0.4 | 0.9286 | 0.9630 | 2 | 28 |
-| No-fill, unknown-aware variant | 4,982 (72) | 2,063 (27) | 0.5 | 0.9231 | 0.8889 | 2 | 26 |
-| No-fill, unknown-aware variant | 4,982 (72) | 2,063 (27) | 0.6 | 0.9130 | 0.7778 | 2 | 23 |
+| Current filled Track B | 5,695 (75) | 2,431 (27) | 0.2 | 0.7105 | 1.0000 | 11 | 38 |
+| Current filled Track B | 5,695 (75) | 2,431 (27) | 0.3 | 0.7500 | 1.0000 | 9 | 36 |
+| Current filled Track B | 5,695 (75) | 2,431 (27) | 0.4 | 0.8182 | 1.0000 | 6 | 33 |
+| Current filled Track B | 5,695 (75) | 2,431 (27) | 0.5 | 0.8667 | 0.9630 | 4 | 30 |
+| Current filled Track B | 5,695 (75) | 2,431 (27) | 0.6 | 0.8929 | 0.9259 | 3 | 28 |
+| No-fill, unknown-aware variant | 4,982 (72) | 2,063 (27) | 0.2 | 0.7105 | 1.0000 | 11 | 38 |
+| No-fill, unknown-aware variant | 4,982 (72) | 2,063 (27) | 0.3 | 0.7297 | 1.0000 | 10 | 37 |
+| No-fill, unknown-aware variant | 4,982 (72) | 2,063 (27) | 0.4 | 0.8710 | 1.0000 | 4 | 31 |
+| No-fill, unknown-aware variant | 4,982 (72) | 2,063 (27) | 0.5 | 0.8667 | 0.9630 | 4 | 30 |
+| No-fill, unknown-aware variant | 4,982 (72) | 2,063 (27) | 0.6 | 0.9286 | 0.9630 | 2 | 28 |
 
-The lowest qualifying threshold was 0.2 in both validation runs. At the configured 0.3 threshold, the experimental variant had one fewer false alarm (3 vs. 4) and one fewer warning (29 vs. 30), with the same recall on 27 known positive rows. I do **not** interpret that as a model improvement: the experiment changed the baseline, readings, target labels, feature eligibility, and sample size. It is a sensitivity comparison, not a perfectly like-for-like estimate. I used validation only and did not tune on test days.
+The lowest qualifying threshold is **0.3** for current filled Track B and **0.4** for the no-fill, unknown-aware variant. At the configured **0.3** threshold, current filled Track B has precision **0.7500**, recall **1.0000**, **9** false alarms and **36** warning rows. The variant has precision **0.7297**, recall **1.0000**, **10** false alarms and **37** warnings. The counts agree with the formulas: precision is TP/warnings, recall is TP/positive validation targets, and false alarms equal warnings minus TP.
+
+These results differ from the earlier **scikit-learn 1.7.2** comparison, which recorded a selected threshold of 0.2 for both approaches. At 0.3, that historical comparison recorded precision/recall of 0.8667/0.9630 with 4 false alarms and 30 warnings for filled Track B, and 0.8966/0.9630 with 3 false alarms and 29 warnings for the no-fill variant. Keep those as historical results: the scikit-learn version change affected observed results. The 1.9.0 comparison also excludes the 18 final filled-path validation rows whose target horizons could have reached the test boundary, so differences should not be attributed to version alone.
+
+This is a sensitivity comparison, not a clean causal estimate of model improvement. The approaches differ in interpolation, stuck-temperature handling, baseline period (1–10 Nov for filled Track B versus 1–7 Nov for the variant), target semantics, feature-availability rules, eligibility and sample size. The no-fill, unknown-aware run is an experimental comparison, not the saved main pipeline. The filled-path baseline includes validation dates, so its validation estimates are not independent of baseline fitting; its existing fit-row eligibility also does not purge target horizons that can reach the start of validation. Results describe this synthetic two-week dataset and do not establish that either approach is generally superior. No test-period metrics or labels were used to select a threshold.
 
 #### Timestamp and small-example checks
 
