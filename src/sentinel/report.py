@@ -69,16 +69,16 @@ def build_report(context: dict) -> str:
     s = context["summary"]
     cards = [
         ("Log lines", f"{s['log_lines']:,}", f"{s['errors']} ERROR, {s['criticals']} CRITICAL"),
-        ("Data fixed", s["data_fixed"], "duplicates, impossible and stuck values"),
+        ("Cleaning corrections", s["data_fixed"], "duplicate lines, invalid values and stuck readings"),
         ("Anomaly episodes", s["episodes"], f"|z| >= {Z_THRESHOLD:g} on 1-14 Nov"),
-        ("Test episodes warned", f"{s['warned']}/{s['test_episodes']}", f"at least 10 min before the start"),
-        ("Median warning time", f"{s['median_lead']:.0f} min" if pd.notna(s["median_lead"]) else "-", f"target: {HORIZON_MINUTES} min"),
+        ("Test episodes warned", f"{s['warned']}/{s['test_episodes']}", "before cooldown"),
+        ("Median lead time", f"{s['median_lead']:.0f} min" if pd.notna(s["median_lead"]) else "-", "among warned episodes, before cooldown"),
         ("Random Forest", f"F1 {s['rf_f1']:.2f}", f"precision {s['rf_precision']:.2f}, recall {s['rf_recall']:.2f}"),
-        ("Alerts", s["alerts"], f"{s['early_true']}/{s['early']} early warnings came true"),
+        ("Retained alerts", s["alerts"], f"{s['early_true']}/{s['early']} early warnings followed by an anomaly within 60 min"),
     ]
     card_html = "".join(f"<div class='card'><div class='label'>{html.escape(label)}</div><div class='value'>{html.escape(str(value))}</div>"
                         f"<div class='hint'>{html.escape(hint)}</div></div>" for label, value, hint in cards)
-    notes = context.get("notes_html") or "<p class='muted'>Write your findings in analyst_notes.md and run the pipeline again.</p>"
+    notes = context.get("notes_html") or "<p class='muted'>No analyst notes available.</p>"
     generated = datetime.now().strftime("%d/%m/%Y %H:%M")
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -103,29 +103,27 @@ th,td{{text-align:left;padding:6px 8px;border-bottom:1px solid #e2e8f0;vertical-
 <p>Six simulated monitoring stations, Tuas (west) to Changi (east) &middot; 1-14 November 2026 &middot; readings every 10 minutes</p>
 <p>Generated {generated} &middot; alert threshold {context['threshold']:.2f} &middot; mode: {html.escape(context['mode'])}</p></header>
 <main>
-<section><p class="notice"><strong>Training exercise.</strong> All readings, log lines and alerts are simulated for a bootcamp.
-They are not official weather data or warnings (NEA, MSS or DSTA).</p><div class="cards">{card_html}</div></section>
-<section><h2>Where and when: anomaly episodes</h2><p class="muted">Each bar is an episode found with the z-score. Squall lines appear as staircases: Tuas first, Changi last.</p>{context['timeline_html']}</section>
+<section><p class="notice"><strong>Simulated data.</strong> The readings, log messages and alerts in this report are not official
+weather observations or warnings.</p><div class="cards">{card_html}</div></section>
+<section><h2>Where and when: anomaly episodes</h2><p class="muted">Each bar shows the duration of one detected episode at one station.</p>{context['timeline_html']}</section>
 <section><h2>Station dashboard</h2><p class="muted">Choose a station in the menu. Zoom by dragging; double-click to reset.</p>{context['dashboard_html']}</section>
 <section><h2>Early warnings on the test days (11-14 Nov)</h2>
-<p>Each row is an anomaly episode on the test days. <em>Lead time</em> = minutes between the model's first warning and the start
-(the model may warn up to {HORIZON_MINUTES} minutes ahead). <em>Old alarm</em> = minutes between the start and the first WARNING/CRITICAL
-line of the stations' old threshold system (negative = before the start).</p>
+<p>Each row is a test-period station episode. <em>Lead time</em> is how far ahead the first qualifying model prediction occurred
+within the {HORIZON_MINUTES}-minute window before the episode, without applying cooldown. <em>Old alarm</em> is the time of the
+first matching legacy WARNING or CRITICAL message relative to episode start (negative means it came before the start).</p>
 {table(context['lead_table'])}</section>
 <section><h2>Model comparison (test days)</h2>{table(context['model_table'])}
-<p class="muted">Threshold {context['threshold']:.2f}: the lowest threshold that kept precision at or above 0.75 on the validation days (8-10 Nov).</p>
-<h3>What the Random Forest looks at</h3>{table(context['importance_table'])}</section>
+<p class="muted">Precision, recall, and warning counts use the displayed threshold of {context['threshold']:.2f}.
+Each prediction row represents one station at one time.</p>
+<h3>Random Forest feature importance</h3>{table(context['importance_table'])}
+<p class="muted">These scores describe how the fitted model used its inputs. They do not establish causes.</p></section>
 <section><h2>Alerts</h2><p>{html.escape(context['alert_summary'])}</p>{table(context['alert_table'])}</section>
 <section><h2>Analyst notes</h2>{notes}</section>
 <section><h2>Method</h2><div class="formula">Z-score          z = (x - mean of the station in 1-10 Nov) / standard deviation of the station in 1-10 Nov
 Anomaly          any of temperature, humidity, pressure, wind, rain with |z| >= {Z_THRESHOLD:g}
 Target           1 if the station has an anomaly in the next {HORIZON_MINUTES} minutes, else 0 (rows already in an anomaly are left out)
 Model            Random Forest, 300 trees, class_weight="balanced"; trained on 1-10 Nov, tested on 11-14 Nov
-Alert            EARLY WARNING when probability >= {context['threshold']:.2f}; ANOMALY at the first anomalous reading; 60-minute cooldown</div>
-<h3>Limitations</h3><ul>
-<li>A z-score on raw values ignores the daily cycle: the hot afternoons of 4 and 11 Nov (35-36 C) were not flagged, although the old system raised CRITICAL heat alarms.</li>
-<li>The model only knows the kinds of weather it saw in training (10 days). New situations can be missed.</li>
-<li>Some early warnings come more than 30 minutes ahead or for clouds that never reach the station: they count as false alarms here.</li>
-<li>Missing data (the 3-hour Paya Lebar outage) cannot be scored or warned.</li></ul></section>
+Alert            EARLY WARNING when probability >= {context['threshold']:.2f}; ANOMALY at the start of a consecutive run of anomalous readings
+Cooldown         60 minutes per station and alert type</div></section>
 </main></body></html>
 """

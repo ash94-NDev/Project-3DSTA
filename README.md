@@ -17,6 +17,33 @@ python check_progress.py                   # shows your next TODO
 jupyter lab                                # open notebooks/day1_parse_and_clean.ipynb
 ```
 
+### Reproducing the tested Day 1–3 results
+
+The verified Windows environment uses Python 3.13.9, scikit-learn 1.9.0, pandas 2.3.3 and NumPy 2.3.5. To use the tested Anaconda interpreter:
+
+```powershell
+& "D:\Anaconda\python.exe" -c "import sys, sklearn; print(sys.version); print(sklearn.__version__)"
+& "D:\Anaconda\python.exe" -m pytest tests\test_day1_parse_and_clean.py tests\test_day2_zscore.py tests\test_day3_predict.py tests\test_track_b.py -q
+```
+
+To create a separate environment using the tested interpreter:
+
+```powershell
+& "D:\Anaconda\python.exe" -m venv .venv
+& ".\.venv\Scripts\python.exe" -m pip install -r requirements.txt "scikit-learn==1.9.0"
+& ".\.venv\Scripts\python.exe" -m ipykernel install --user --name sg-weather-sentinel-190 --display-name "SG Weather Sentinel (scikit-learn 1.9.0)"
+```
+
+Select that kernel in the notebook. Kernel registration installs a user-level Jupyter kernel spec; it does not change the base Anaconda packages.
+
+Scikit-learn 1.9.0 itself requires Python 3.11 or newer; the project's declared Python minimum remains 3.10, whose compatible dependency combination and Day 3 results have not been verified here. The unpinned requirements do not guarantee the same model results. Restart a running notebook kernel after changing packages; saved notebook outputs may reflect an older environment. See [PROJECT_JOURNEY.md](PROJECT_JOURNEY.md) for the versioned results and limitations.
+
+### Default pipeline input
+
+`python run_pipeline.py` now uses the Track B builder in `scripts/track_b/build.py` to parse the raw log and build both the line table and cleaned station-time grid **in memory**. The pipeline does not depend on previously generated Track B CSVs. It uses the line table for legacy `WARNING`/`CRITICAL` alarm matching and the grid for anomalies, predictions, alerts, and the report. The builder's `was_filled` diagnostic remains available to Track B's optional CSV build, but is excluded from the pipeline's existing clean-grid output.
+
+Running `python scripts/track_b/build.py` separately still writes the optional Track B line, grid, and rejected-line CSVs under `outputs/`. The main pipeline command, dry-run default, live-alert option, and output filenames are unchanged.
+
 ## The four days
 
 | Day | Notebook | You write in `src/sentinel/` |
