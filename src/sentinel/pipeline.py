@@ -3,6 +3,7 @@
     python run_pipeline.py                     dry run: alerts go to outputs/alerts_outbox.txt (nothing is sent)
     python run_pipeline.py --live              also send the first MAX_LIVE_ALERTS alerts by Gmail and WhatsApp (.env needed)
     python run_pipeline.py --test-alert        build ONE test alert (add --live to really send it)
+    python run_pipeline.py --send-one-gmail    send the first retained alert by Gmail only
     python run_pipeline.py --threshold 0.5     try another alert threshold
 
 Outputs (outputs/):  report.html, clean_readings.csv, anomaly_readings.csv, episodes.csv, predictions.csv,
@@ -192,10 +193,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--live", action="store_true", help=f"really send alerts (at most {MAX_LIVE_ALERTS}); needs .env")
     parser.add_argument("--threshold", type=float, default=ALERT_THRESHOLD, help=f"alert threshold (default {ALERT_THRESHOLD})")
     parser.add_argument("--test-alert", action="store_true", help="build one test alert (send it with --live) and stop")
+    parser.add_argument("--send-one-gmail", action="store_true",
+                        help="send the first retained alert in outputs/alerts.csv by Gmail only")
     args = parser.parse_args(argv)
     if not 0 < args.threshold < 1:
         parser.error("--threshold must be between 0 and 1")
+    if args.send_one_gmail and (args.live or args.test_alert):
+        parser.error("--send-one-gmail cannot be combined with --live or --test-alert")
     try:
+        if args.send_one_gmail:
+            alert_file = PROJECT_ROOT / "outputs" / "alerts.csv"
+            if not alert_file.exists():
+                raise FileNotFoundError("No saved outputs/alerts.csv; run the dry-run pipeline first.")
+            alert_table = pd.read_csv(alert_file, parse_dates=["time"])
+            settings = alerts.load_settings(PROJECT_ROOT / ".env")
+            sent = alerts.send_one_gmail_alert(alert_table, settings)
+            print(f"Gmail reported success for one historical alert: {sent['kind']} - {sent['station']} - "
+                  f"{sent['time']:%d/%m/%Y %H:%M}")
+            return 0
         if args.test_alert:
             send_test_alert(args.live)
             return 0

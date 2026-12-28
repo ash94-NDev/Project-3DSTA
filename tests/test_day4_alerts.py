@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from sentinel import alerts
 
@@ -128,6 +129,51 @@ def test_send_gmail_logs_in_with_the_app_password(monkeypatch):
     assert (message["Subject"], message["From"], message["To"]) == ("Test subject", "team@example.com", "duty@example.com")
     assert message.get_content().strip() == "Test body"
     assert calls.get("closed"), "use `with` so the connection is closed"
+
+
+def test_gmail_only_sends_one_formatted_retained_alert_without_whatsapp(monkeypatch):
+    sent = []
+
+    def fake_send_gmail(subject, body, settings):
+        sent.append((subject, body))
+
+    def forbidden_whatsapp(*args, **kwargs):
+        raise AssertionError("Gmail-only delivery must never call WhatsApp")
+
+    monkeypatch.setattr(alerts, "send_gmail", fake_send_gmail)
+    monkeypatch.setattr(alerts, "send_whatsapp", forbidden_whatsapp)
+    retained = pd.DataFrame([
+        {"time": pd.Timestamp("2026-11-11 16:10"), "station": "Jurong West", "kind": "EARLY WARNING",
+         "probability": 0.73, "detail": "anomaly expected within 30 min: cloud tops cooled 39 C in 30 min"},
+        {"time": pd.Timestamp("2026-11-11 16:40"), "station": "Jurong West", "kind": "ANOMALY",
+         "probability": float("nan"), "detail": "anomaly now: wind_kmh,rain_mm (max |z| 7.3)"},
+    ])
+    settings = {"GMAIL_ADDRESS": "sender@example.com", "GMAIL_APP_PASSWORD": "fake-password",
+                "ALERT_EMAIL_TO": "recipient@example.com"}
+
+    result = alerts.send_one_gmail_alert(retained, settings)
+
+    assert len(sent) == 1
+    assert sent[0][0] == "[SG Sentinel] EARLY WARNING - Jurong West - 11/11/2026 16:10"
+    assert "Time: 11/11/2026 16:10" in sent[0][1]
+    assert "cloud tops cooled 39 C in 30 min" in sent[0][1]
+    assert sent[0][1].endswith("Training exercise - simulated data, not an official warning.")
+    assert result["time"] == pd.Timestamp("2026-11-11 16:10")
+
+
+def test_gmail_only_reports_missing_settings_and_empty_alerts_without_sending(monkeypatch):
+    def forbidden_send(*args, **kwargs):
+        raise AssertionError("invalid Gmail-only requests must not send")
+
+    monkeypatch.setattr(alerts, "send_gmail", forbidden_send)
+    with pytest.raises(ValueError, match="No retained alerts"):
+        alerts.send_one_gmail_alert(pd.DataFrame(columns=alerts.ALERT_COLUMNS), {})
+    with pytest.raises(ValueError, match="GMAIL_APP_PASSWORD"):
+        alerts.send_one_gmail_alert(
+            pd.DataFrame([{"time": pd.Timestamp("2026-11-11 16:10"), "station": "Jurong West",
+                           "kind": "EARLY WARNING", "probability": 0.73, "detail": "historical replay"}]),
+            {"GMAIL_ADDRESS": "sender@example.com", "ALERT_EMAIL_TO": "recipient@example.com"},
+        )
 
 
 def test_send_whatsapp_calls_the_twilio_api(monkeypatch):

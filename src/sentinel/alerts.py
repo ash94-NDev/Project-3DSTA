@@ -34,6 +34,7 @@ GMAIL_HOST, GMAIL_PORT = "smtp.gmail.com", 465
 TWILIO_URL = "https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json"
 LIVE_KEYS = ["GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "ALERT_EMAIL_TO",
              "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_FROM", "WHATSAPP_TO"]
+GMAIL_KEYS = ["GMAIL_ADDRESS", "GMAIL_APP_PASSWORD", "ALERT_EMAIL_TO"]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -61,6 +62,11 @@ def load_settings(env_file: str | Path = ENV_FILE) -> dict[str, str]:
 def missing_live_settings(settings: dict[str, str]) -> list[str]:
     """Provided: the settings that live mode needs but that are empty or still the example values."""
     return [key for key in LIVE_KEYS if not settings.get(key) or "your" in settings[key].lower() or "xxxx" in settings[key].lower()]
+
+
+def missing_gmail_settings(settings: dict[str, str]) -> list[str]:
+    """Return only the Gmail settings needed for Gmail-only delivery."""
+    return [key for key in GMAIL_KEYS if not settings.get(key) or "your" in settings[key].lower() or "xxxx" in settings[key].lower()]
 
 
 def describe_signals(row) -> str:
@@ -180,6 +186,21 @@ def send_gmail(subject: str, body: str, settings: dict[str, str]) -> None:
     with smtplib.SMTP_SSL(GMAIL_HOST, GMAIL_PORT, timeout=20) as server:
         server.login(settings["GMAIL_ADDRESS"], settings["GMAIL_APP_PASSWORD"])
         server.send_message(message)
+
+
+def send_one_gmail_alert(alert_table: pd.DataFrame, settings: dict[str, str]) -> dict:
+    """Send exactly the first retained alert by Gmail, without using any other channel."""
+    if alert_table.empty:
+        raise ValueError("No retained alerts are available to email.")
+    missing = missing_gmail_settings(settings)
+    if missing:
+        raise ValueError("Gmail-only delivery needs these settings: " + ", ".join(missing))
+
+    alert = alert_table.iloc[0]
+    subject, body = format_alert(alert)
+    send_gmail(subject, body, settings)
+    return {"time": alert["time"], "station": alert["station"], "kind": alert["kind"], "subject": subject}
+
 
 def send_whatsapp(body: str, settings: dict[str, str]) -> str:
     """Send a WhatsApp message through Twilio and return its message ID."""

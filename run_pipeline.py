@@ -3,6 +3,7 @@
     python run_pipeline.py                  dry run - alerts are written to outputs/alerts_outbox.txt
     python run_pipeline.py --test-alert     show one test alert (add --live to send it to your phone and inbox)
     python run_pipeline.py --live           send the first 3 alerts by Gmail and WhatsApp (needs .env)
+    python run_pipeline.py --send-one-gmail send one retained alert by Gmail only
     python run_pipeline.py --help           all options
 """
 import sys
